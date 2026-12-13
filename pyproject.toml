@@ -1,0 +1,20 @@
+[project]
+name = "prompt_packways"
+authors = [
+    { name = "Nexgen ERP Technologies", email = "nexgenerptechnologies@gmail.com" }
+]
+description = "Purchase Invoice PDF import and Item Master verification for Prompt Packways (ERPNext v16)"
+requires-python = ">=3.10"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    "pdfplumber>=0.11.0"
+]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<17.0.0"
+erpnext = ">=15.0.0,<17.0.0"
