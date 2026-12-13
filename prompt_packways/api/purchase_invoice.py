@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Any
 
@@ -24,7 +25,6 @@ def _normalize_text(value: str) -> str:
 def _find_supplier(gstin: str, supplier_name: str, fallback_supplier: str | None = None) -> str | None:
     """Resolve ERPNext Supplier by GSTIN, tax_id, or supplier_name."""
     if gstin:
-        # India Compliance adds `gstin` on Supplier; standard ERPNext has `tax_id`
         meta = frappe.get_meta("Supplier")
         if meta.has_field("gstin"):
             found = frappe.db.get_value("Supplier", {"gstin": gstin, "disabled": 0}, "name")
@@ -42,6 +42,33 @@ def _find_supplier(gstin: str, supplier_name: str, fallback_supplier: str | None
             return found
 
     return fallback_supplier
+
+
+def _suggest_erpnext_uom(pdf_uom: str) -> str:
+    """Find an existing ERPNext UOM matching the PDF UOM or its aliases."""
+    uom_clean = (pdf_uom or "").strip()
+    if not uom_clean:
+        return "Nos" if frappe.db.exists("UOM", "Nos") else (frappe.db.get_value("UOM", {}, "name") or "Nos")
+
+    exact = frappe.db.get_value("UOM", {"name": uom_clean}, "name")
+    if exact:
+        return exact
+
+    for cand in UOM_ALIASES.get(uom_clean.upper(), [uom_clean]):
+        found = frappe.db.get_value("UOM", {"name": cand}, "name")
+        if found:
+            return found
+
+    return "Nos" if frappe.db.exists("UOM", "Nos") else uom_clean
+
+
+def _get_default_item_group() -> str:
+    default_group = frappe.db.get_single_value("Stock Settings", "item_group")
+    if default_group and frappe.db.exists("Item Group", default_group):
+        return default_group
+    if frappe.db.exists("Item Group", "Raw Material"):
+        return "Raw Material"
+    return frappe.db.get_value("Item Group", {"is_group": 0}, "name") or "All Item Groups"
 
 
 def match_item_in_master(parsed_item: dict[str, Any], supplier: str | None = None) -> tuple[dict | None, str]:
@@ -92,7 +119,6 @@ def match_item_in_master(parsed_item: dict[str, Any], supplier: str | None = Non
             return item, "item_name_exact"
 
     # 4. Substring match in item_name or description containing the supplier item code
-    #    Handles ERPNext items where item_name = "<Code> - <Description>" or "<Description>-<Code>"
     for code in code_candidates:
         if len(code) < 4:
             continue
@@ -155,11 +181,9 @@ def resolve_item_uom(item_code: str, stock_uom: str, pdf_uom: str) -> str | None
     if not pdf_uom_clean:
         return stock_uom
 
-    # Direct match on Item's allowed UOMs
     if pdf_uom_clean.lower() in allowed_by_lower:
         return allowed_by_lower[pdf_uom_clean.lower()]
 
-    # Alias match (e.g. ECH -> Nos/Each, NUM -> Nos)
     candidates = UOM_ALIASES.get(pdf_uom_clean.upper(), [pdf_uom_clean])
     for cand in candidates:
         if cand.lower() in allowed_by_lower:
@@ -171,9 +195,10 @@ def resolve_item_uom(item_code: str, stock_uom: str, pdf_uom: str) -> str | None
 @frappe.whitelist()
 def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[str, Any]:
     """
-    Parse an uploaded Purchase Invoice PDF, match all items and UOMs against
-    the ERPNext Item Master, and return validated Purchase Invoice data.
-    Throws a detailed error if any item or UOM does not match.
+    Parse an uploaded Purchase Invoice PDF, match items and UOMs against
+    the ERPNext Item Master, and return both matched items and any mismatches
+    so matched items can be populated immediately and missing items can be
+    created directly from the UI popup.
     """
     if not file_url:
         frappe.throw(_("Please attach a PDF file first."))
@@ -199,13 +224,26 @@ def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[s
     for row in parsed["items"]:
         item_doc, matched_by = match_item_in_master(row, supplier=resolved_supplier)
         if not item_doc:
+            suggested_code = (row.get("raw_code") or "").strip() or (row.get("description") or "")[:140]
+            desc_text = (row.get("description") or "").strip()
+            suggested_name = (
+                f"{suggested_code} - {desc_text}" if suggested_code and desc_text else (desc_text or suggested_code)
+            )[:140]
+
             mismatches.append(
                 {
                     "row_no": row["row_no"],
+                    "mismatch_type": "missing_item",
                     "pdf_code": row["raw_code"] or "-",
                     "pdf_desc": row["description"] or row["full_text"],
                     "pdf_uom": row["uom"] or "-",
-                    "reason": _("Not found in Item Master (checked Item Code, Item Name, Description & Supplier Part No)"),
+                    "suggested_item_code": suggested_code,
+                    "suggested_item_name": suggested_name,
+                    "suggested_uom": _suggest_erpnext_uom(row.get("uom", "")),
+                    "hsn_code": row.get("hsn_code", ""),
+                    "qty": row.get("qty", 0),
+                    "rate": row.get("rate", 0),
+                    "reason": _("Not found in Item Master"),
                 }
             )
             continue
@@ -215,9 +253,17 @@ def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[s
             mismatches.append(
                 {
                     "row_no": row["row_no"],
+                    "mismatch_type": "uom_mismatch",
+                    "item_code": item_doc["item_code"],
                     "pdf_code": row["raw_code"] or item_doc["item_code"],
                     "pdf_desc": row["description"] or item_doc["item_name"],
                     "pdf_uom": row["uom"] or "-",
+                    "suggested_item_code": item_doc["item_code"],
+                    "suggested_item_name": item_doc["item_name"],
+                    "suggested_uom": item_doc["stock_uom"],
+                    "hsn_code": row.get("hsn_code", ""),
+                    "qty": row.get("qty", 0),
+                    "rate": row.get("rate", 0),
                     "reason": _("UOM '{0}' is not configured on Item '{1}' (Stock UOM: {2})").format(
                         row["uom"], item_doc["item_code"], item_doc["stock_uom"]
                     ),
@@ -238,31 +284,82 @@ def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[s
             }
         )
 
-    if mismatches:
-        rows_html = "".join(
-            f"<tr>"
-            f"<td>{m['row_no']}</td>"
-            f"<td>{frappe.utils.escape_html(str(m['pdf_code']))}</td>"
-            f"<td>{frappe.utils.escape_html(str(m['pdf_desc']))}</td>"
-            f"<td>{frappe.utils.escape_html(str(m['pdf_uom']))}</td>"
-            f"<td>{frappe.utils.escape_html(str(m['reason']))}</td>"
-            f"</tr>"
-            for m in mismatches
-        )
-        error_html = _(
-            "<p><b>{0} item(s) could not be matched with the Item Master. "
-            "Please create or update these items in ERPNext before importing:</b></p>"
-            "<table class='table table-bordered table-sm'>"
-            "<thead><tr><th>#</th><th>PDF Code</th><th>Description</th><th>UOM</th><th>Mismatch Reason</th></tr></thead>"
-            "<tbody>{1}</tbody></table>"
-        ).format(len(mismatches), rows_html)
-        frappe.throw(error_html, title=_("Item Master Mismatch"))
-
     return {
         "supplier": resolved_supplier,
         "supplier_name": parsed.get("supplier_name"),
         "bill_no": parsed.get("bill_no"),
         "bill_date": parsed.get("bill_date"),
         "update_stock": 1,
+        "total_extracted": len(parsed["items"]),
+        "default_item_group": _get_default_item_group(),
         "items": matched_items,
+        "mismatches": mismatches,
     }
+
+
+@frappe.whitelist()
+def create_items_from_pdf(items: str | list[dict[str, Any]], supplier: str | None = None) -> list[dict[str, Any]]:
+    """
+    Create missing Item Master records from the Purchase Invoice mismatch popup
+    and return them in the format ready to append to Purchase Invoice Items.
+    """
+    if isinstance(items, str):
+        items = json.loads(items)
+
+    if not items:
+        return []
+
+    default_item_group = _get_default_item_group()
+    item_meta = frappe.get_meta("Item")
+    has_hsn_field = item_meta.has_field("gst_hsn_code")
+
+    created_rows: list[dict[str, Any]] = []
+    for entry in items:
+        item_code = (entry.get("item_code") or "").strip()
+        item_name = (entry.get("item_name") or item_code).strip()[:140]
+        description = (entry.get("description") or item_name).strip()
+        item_group = (entry.get("item_group") or default_item_group).strip()
+        stock_uom = (entry.get("uom") or "Nos").strip()
+        hsn_code = (entry.get("hsn_code") or "").strip()
+        supplier_part_no = (entry.get("pdf_code") or item_code).strip()
+
+        if not item_code:
+            frappe.throw(_("Item Code is required for all selected rows."))
+
+        if not frappe.db.exists("Item", item_code):
+            doc_dict: dict[str, Any] = {
+                "doctype": "Item",
+                "item_code": item_code,
+                "item_name": item_name,
+                "description": description,
+                "item_group": item_group,
+                "stock_uom": stock_uom,
+                "is_stock_item": 1,
+            }
+
+            if has_hsn_field and hsn_code and frappe.db.exists("GST HSN Code", hsn_code):
+                doc_dict["gst_hsn_code"] = hsn_code
+
+            if supplier and supplier_part_no and supplier_part_no != "-":
+                doc_dict["supplier_items"] = [
+                    {
+                        "supplier": supplier,
+                        "supplier_part_no": supplier_part_no,
+                    }
+                ]
+
+            new_item = frappe.get_doc(doc_dict)
+            new_item.insert()
+
+        created_rows.append(
+            {
+                "item_code": item_code,
+                "item_name": item_name,
+                "uom": stock_uom,
+                "qty": float(entry.get("qty") or 0),
+                "rate": float(entry.get("rate") or 0),
+                "hsn_code": hsn_code,
+            }
+        )
+
+    return created_rows

@@ -223,48 +223,71 @@ def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                 if not row:
                     continue
                 sr_raw = _clean_cell(row[col_map.get("sr_no", 0)])
-                if not sr_raw.isdigit():
-                    continue
 
-                item_cell = _clean_cell(row[col_map["item"]])
-                item_lines = [line.strip() for line in item_cell.splitlines() if line.strip()]
-                if not item_lines:
-                    continue
+                if sr_raw.isdigit():
+                    item_cell = _clean_cell(row[col_map["item"]])
+                    item_lines = [line.strip() for line in item_cell.splitlines() if line.strip()]
+                    if not item_lines:
+                        continue
 
-                code_line = item_lines[0]
-                desc_line = " ".join(item_lines[1:]).strip() if len(item_lines) > 1 else ""
-                alternate_codes = [c.strip() for c in code_line.split("/") if c.strip()]
-                primary_code = alternate_codes[0] if alternate_codes else code_line
-                full_item_text = f"{code_line} {desc_line}".strip()
+                    code_line = item_lines[0]
+                    desc_line = " ".join(item_lines[1:]).strip() if len(item_lines) > 1 else ""
+                    alternate_codes = [c.strip() for c in code_line.split("/") if c.strip()]
+                    primary_code = alternate_codes[0] if alternate_codes else code_line
+                    full_item_text = f"{code_line} {desc_line}".strip()
 
-                hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
+                    hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
 
-                qty_uom_cell = _clean_cell(row[col_map["qty_uom"]]) if "qty_uom" in col_map else ""
-                qty_lines = [line.strip() for line in qty_uom_cell.splitlines() if line.strip()]
-                qty = _parse_float(qty_lines[0]) if qty_lines else 0.0
-                uom = qty_lines[1].upper() if len(qty_lines) > 1 else ""
+                    qty_uom_cell = _clean_cell(row[col_map["qty_uom"]]) if "qty_uom" in col_map else ""
+                    qty_lines = [line.strip() for line in qty_uom_cell.splitlines() if line.strip()]
+                    qty = _parse_float(qty_lines[0]) if qty_lines else 0.0
+                    uom = qty_lines[1].upper() if len(qty_lines) > 1 else ""
 
-                basic_rate = _parse_float(_clean_cell(row[col_map["basic_rate"]])) if "basic_rate" in col_map else 0.0
-                taxable_value = (
-                    _parse_float(_clean_cell(row[col_map["taxable"]])) if "taxable" in col_map else qty * basic_rate
-                )
-                effective_rate = round(taxable_value / qty, 4) if qty else basic_rate
+                    basic_rate = (
+                        _parse_float(_clean_cell(row[col_map["basic_rate"]])) if "basic_rate" in col_map else 0.0
+                    )
+                    taxable_value = (
+                        _parse_float(_clean_cell(row[col_map["taxable"]]))
+                        if "taxable" in col_map
+                        else qty * basic_rate
+                    )
+                    effective_rate = round(taxable_value / qty, 4) if qty else basic_rate
 
-                items.append(
-                    {
-                        "row_no": int(sr_raw),
-                        "raw_code": primary_code,
-                        "alternate_codes": alternate_codes,
-                        "description": desc_line,
-                        "full_text": full_item_text,
-                        "hsn_code": hsn,
-                        "uom": uom,
-                        "qty": qty,
-                        "basic_rate": basic_rate,
-                        "rate": effective_rate,
-                        "taxable_value": taxable_value,
-                    }
-                )
+                    items.append(
+                        {
+                            "row_no": int(sr_raw),
+                            "raw_code": primary_code,
+                            "alternate_codes": alternate_codes,
+                            "description": desc_line,
+                            "full_text": full_item_text,
+                            "hsn_code": hsn,
+                            "uom": uom,
+                            "qty": qty,
+                            "basic_rate": basic_rate,
+                            "rate": effective_rate,
+                            "taxable_value": taxable_value,
+                        }
+                    )
+                elif not sr_raw and items:
+                    # Godrej PDFs often have a horizontal divider inside each line item,
+                    # causing pdfplumber to emit a continuation row (empty Sr No) with
+                    # Item Description in the Item column and UOM in the Quantity/UOM column.
+                    last_item = items[-1]
+                    cont_item_cell = _clean_cell(row[col_map["item"]]) if "item" in col_map else ""
+                    if cont_item_cell and not cont_item_cell.lower().startswith("total"):
+                        cont_desc = " ".join(line.strip() for line in cont_item_cell.splitlines() if line.strip())
+                        if cont_desc:
+                            if last_item["description"]:
+                                last_item["description"] = f"{last_item['description']} {cont_desc}".strip()
+                            else:
+                                last_item["description"] = cont_desc
+                            last_item["full_text"] = f"{last_item['full_text']} {cont_desc}".strip()
+
+                    cont_qty_uom = _clean_cell(row[col_map["qty_uom"]]) if "qty_uom" in col_map else ""
+                    if cont_qty_uom and not last_item["uom"]:
+                        uom_candidate = cont_qty_uom.splitlines()[0].strip().upper()
+                        if uom_candidate and not re.match(r"^[\d.,]+$", uom_candidate):
+                            last_item["uom"] = uom_candidate
 
     if not items:
         raise PDFParseError("No line items could be extracted from the Godrej invoice PDF.")

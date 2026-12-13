@@ -171,6 +171,53 @@ class TestPDFParser(unittest.TestCase):
         item6 = result["items"][1]
         self.assertEqual(item6["alternate_codes"], ["26101504PA01761", "MH36313293"])
 
+    def test_parse_godrej_split_rows(self):
+        """Ensure continuation rows (empty Sr No) merge description and UOM into the item."""
+        page = MagicMock()
+        page.extract_text.return_value = (
+            "TAX INVOICE\nGodrej & Boyce Mfg Co. Ltd.\nSales Invoice No : 10003JP11245691\nDate : 09-10-2026"
+        )
+        page.extract_tables.return_value = [
+            [
+                [
+                    "Sr No.",
+                    "Item Code / Alternate Code\nItem Description",
+                    "HSN Code",
+                    "Quantity\nUOM",
+                    "Basic per\nItem (₹)",
+                    "Taxable Value (₹)",
+                ],
+                [
+                    "2",
+                    "24101600PA17688",
+                    "85365090",
+                    "2.0000",
+                    "1812.0000",
+                    "3442.8000",
+                ],
+                [
+                    "",
+                    "TrdPA NL EmergencyStopS/W",
+                    "",
+                    "ECH",
+                    "",
+                    "",
+                ],
+            ]
+        ]
+
+        pdf = MagicMock()
+        pdf.pages = [page]
+
+        result = parse_godrej_pdf(pdf)
+        self.assertEqual(len(result["items"]), 1)
+        item = result["items"][0]
+        self.assertEqual(item["raw_code"], "24101600PA17688")
+        self.assertEqual(item["description"], "TrdPA NL EmergencyStopS/W")
+        self.assertEqual(item["uom"], "ECH")
+        self.assertAlmostEqual(item["qty"], 2.0)
+        self.assertAlmostEqual(item["rate"], 1721.4)
+
 
 if __name__ == "__main__":
     unittest.main()
