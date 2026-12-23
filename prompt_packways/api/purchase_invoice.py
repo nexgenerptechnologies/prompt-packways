@@ -397,7 +397,10 @@ def create_items_from_pdf(
         if not item_code:
             frappe.throw(_("Item Code is required for all selected rows."))
 
-        if not frappe.db.exists("Item", item_code):
+        if frappe.db.exists("Item", item_code):
+            resolved_item_code = item_code
+            resolved_item_name = frappe.db.get_value("Item", item_code, "item_name") or item_name
+        else:
             doc_dict: dict[str, Any] = {
                 "doctype": "Item",
                 "item_code": item_code,
@@ -421,12 +424,16 @@ def create_items_from_pdf(
 
             new_item = frappe.get_doc(doc_dict)
             new_item.insert()
+            # When Stock Settings -> Item Naming By is "Naming Series",
+            # ERPNext assigns the generated series (e.g. 11015693) to new_item.item_code / name.
+            resolved_item_code = new_item.item_code or new_item.name
+            resolved_item_name = new_item.item_name or item_name
 
-        item_defaults = _get_item_invoice_defaults(item_code, company=company)
+        item_defaults = _get_item_invoice_defaults(resolved_item_code, company=company)
         created_rows.append(
             {
-                "item_code": item_code,
-                "item_name": item_name,
+                "item_code": resolved_item_code,
+                "item_name": resolved_item_name,
                 "description": description,
                 "uom": stock_uom,
                 "stock_uom": stock_uom,
