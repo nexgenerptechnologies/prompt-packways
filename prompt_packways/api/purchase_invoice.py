@@ -224,8 +224,16 @@ def _get_item_invoice_defaults(item_code: str, company: str | None = None) -> di
                 "Company", company, "default_expense_account"
             )
 
-    if not defaults.get("warehouse"):
-        defaults["warehouse"] = frappe.db.get_single_value("Stock Settings", "default_warehouse")
+    if not defaults.get("warehouse") and company:
+        defaults["warehouse"] = frappe.db.get_value(
+            "Warehouse",
+            {"company": company, "is_group": 0, "disabled": 0, "warehouse_name": ["like", "%Stores%"]},
+            "name",
+        ) or frappe.db.get_value(
+            "Warehouse",
+            {"company": company, "is_group": 0, "disabled": 0},
+            "name",
+        )
 
     return defaults
 
