@@ -130,7 +130,7 @@ function open_mismatch_dialog(frm, data) {
 	const defaultGroup = data.default_item_group || "All Item Groups";
 
 	const tableRows = mismatches.map((m) => ({
-		create_item: m.mismatch_type === "missing_item" ? 1 : 0,
+		__checked: 1,
 		row_no: m.row_no,
 		item_code: m.suggested_item_code || "",
 		item_name: m.suggested_item_name || "",
@@ -145,7 +145,7 @@ function open_mismatch_dialog(frm, data) {
 	}));
 
 	const mismatchDialog = new frappe.ui.Dialog({
-		title: __("Unmatched Items ({0}) — Create in Item Master", [mismatches.length]),
+		title: __("Missing Items ({0}) — Create in Item Master", [mismatches.length]),
 		size: "extra-large",
 		fields: [
 			{
@@ -156,7 +156,7 @@ function open_mismatch_dialog(frm, data) {
 						(data.items || []).length,
 					])}</b><br>
 					${__(
-						"Review the unmatched items below, edit Item Code / Name / Group / UOM if needed, and click <b>Create Selected Items & Add to Invoice</b>."
+						"Select the missing items using the checkboxes on the left, edit Item Code / Name / Group / UOM if needed, and click <b>Create Selected Items & Add to Invoice</b>."
 					)}
 				</div>`,
 			},
@@ -177,7 +177,7 @@ function open_mismatch_dialog(frm, data) {
 				},
 			},
 			{
-				label: __("Mismatched Items"),
+				label: __("Missing Items"),
 				fieldname: "mismatch_items",
 				fieldtype: "Table",
 				cannot_add_rows: true,
@@ -185,13 +185,6 @@ function open_mismatch_dialog(frm, data) {
 				in_place_edit: true,
 				data: tableRows,
 				fields: [
-					{
-						label: __("Create"),
-						fieldname: "create_item",
-						fieldtype: "Check",
-						in_list_view: 1,
-						columns: 1,
-					},
 					{
 						label: __("#"),
 						fieldname: "row_no",
@@ -212,7 +205,7 @@ function open_mismatch_dialog(frm, data) {
 						fieldname: "item_name",
 						fieldtype: "Data",
 						in_list_view: 1,
-						columns: 2,
+						columns: 3,
 					},
 					{
 						label: __("Item Group"),
@@ -220,7 +213,7 @@ function open_mismatch_dialog(frm, data) {
 						fieldtype: "Link",
 						options: "Item Group",
 						in_list_view: 1,
-						columns: 1,
+						columns: 2,
 					},
 					{
 						label: __("UOM"),
@@ -234,14 +227,6 @@ function open_mismatch_dialog(frm, data) {
 						label: __("HSN"),
 						fieldname: "hsn_code",
 						fieldtype: "Data",
-						in_list_view: 1,
-						columns: 1,
-					},
-					{
-						label: __("Reason"),
-						fieldname: "reason",
-						fieldtype: "Data",
-						read_only: 1,
 						in_list_view: 1,
 						columns: 1,
 					},
@@ -270,11 +255,10 @@ function open_mismatch_dialog(frm, data) {
 		],
 		primary_action_label: __("Create Selected Items & Add to Invoice"),
 		primary_action() {
-			const allRows = mismatchDialog.fields_dict.mismatch_items.df.data || [];
-			const selected = allRows.filter((row) => cint(row.create_item) === 1);
+			const selected = mismatchDialog.fields_dict.mismatch_items.grid.get_selected_children() || [];
 
 			if (!selected.length) {
-				frappe.msgprint(__("Please select at least one item to create, or close this dialog to keep matched items."));
+				frappe.msgprint(__("Please select at least one item using the checkboxes on the left, or click 'Keep Matched Items Only'."));
 				return;
 			}
 

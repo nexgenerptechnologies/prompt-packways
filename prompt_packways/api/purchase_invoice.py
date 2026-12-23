@@ -353,6 +353,27 @@ def parse_and_validate_pdf(
             }
         )
 
+    uom_mismatches = [m for m in mismatches if m["mismatch_type"] == "uom_mismatch"]
+    if uom_mismatches:
+        rows_html = "".join(
+            f"<tr>"
+            f"<td>{m['row_no']}</td>"
+            f"<td>{frappe.utils.escape_html(str(m.get('item_code') or m['pdf_code']))}</td>"
+            f"<td>{frappe.utils.escape_html(str(m['pdf_desc']))}</td>"
+            f"<td><b>{frappe.utils.escape_html(str(m['pdf_uom']))}</b></td>"
+            f"<td>{frappe.utils.escape_html(str(m['suggested_uom']))}</td>"
+            f"</tr>"
+            for m in uom_mismatches
+        )
+        error_html = _(
+            "<p><b>UOM Mismatch detected for {0} existing Item(s).</b> "
+            "Please correct or add the PDF UOM in the Item Master and re-upload the PDF:</p>"
+            "<table class='table table-bordered table-sm'>"
+            "<thead><tr><th>#</th><th>Item Code</th><th>Item Name</th><th>PDF UOM</th><th>Item Stock UOM</th></tr></thead>"
+            "<tbody>{1}</tbody></table>"
+        ).format(len(uom_mismatches), rows_html)
+        frappe.throw(error_html, title=_("UOM Mismatch in Item Master"))
+
     return {
         "supplier": resolved_supplier,
         "supplier_name": parsed.get("supplier_name"),
