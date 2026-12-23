@@ -83,14 +83,52 @@ def _split_signode_description(raw_desc: str) -> tuple[str, str, str]:
     return "", joined, joined
 
 
+def _split_signode_multiline_descriptions(raw_desc: str, expected_count: int) -> list[tuple[str, str, str]]:
+    """
+    Split a multi-item Signode description cell (where multiple items and wrapped
+    lines are separated by newlines) into a list of (item_code, description, full_text).
+    """
+    lines = [line.strip() for line in raw_desc.splitlines() if line.strip() and line.strip() != "0"]
+    grouped: list[str] = []
+    current = ""
+
+    for line in lines:
+        if not current:
+            current = line
+        elif current.endswith("-"):
+            current += line
+        else:
+            current += " " + line
+
+        if re.search(r"-[A-Z0-9]{5,}$", current):
+            grouped.append(re.sub(r"\s+", " ", current).strip())
+            current = ""
+
+    if current:
+        grouped.append(re.sub(r"\s+", " ", current).strip())
+
+    # Fallback if grouping didn't match expected_count
+    if len(grouped) != expected_count and len(lines) == expected_count:
+        grouped = [re.sub(r"\s+", " ", ln).strip() for ln in lines]
+
+    results: list[tuple[str, str, str]] = []
+    for entry in grouped:
+        match = re.match(r"^(.*?)-([A-Z0-9]{5,})$", entry)
+        if match:
+            results.append((match.group(2).strip(), match.group(1).strip(), entry))
+        else:
+            results.append(("", entry, entry))
+    return results
+
+
 def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
     """Parse Signode India Limited Tax Invoice PDF."""
-    full_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+    first_page_text = pdf.pages[0].extract_text() or ""
 
-    inv_no_match = re.search(r"Invoice\s*No\.?\s*[:\-]?\s*([A-Z0-9/\-]+)", full_text, re.IGNORECASE)
+    inv_no_match = re.search(r"Invoice\s*No\.?\s*[:\-]?\s*([A-Z0-9/\-]+)", first_page_text, re.IGNORECASE)
     inv_date_match = re.search(
         r"Invoice\s*Date\s*[:\-]?\s*(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{2}[-/]\d{2}[-/]\d{4})",
-        full_text,
+        first_page_text,
         re.IGNORECASE,
     )
 
@@ -99,6 +137,15 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
 
     items: list[dict[str, Any]] = []
     for page in pdf.pages:
+        page_text_upper = (page.extract_text() or "").upper()
+        # Signode PDFs often bundle Original, Duplicate, Triplicate, and Extra Copy in one file.
+        # Stop once we reach a repeat copy after already extracting the Original items.
+        if items and any(
+            marker in page_text_upper
+            for marker in ("DUPLICATE FOR TRANSPORTER", "TRIPLICATE FOR SUPPLIER", "EXTRA COPY")
+        ):
+            break
+
         tables = page.extract_tables() or []
         for table in tables:
             header_idx = None
@@ -108,7 +155,7 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                 if any("description" in c for c in cells) and any("hsn" in c for c in cells):
                     header_idx = idx
                     for col_i, c in enumerate(cells):
-                        if "sl" in c and "no" in c:
+                        if ("sl" in c or "si" in c) and "no" in c:
                             col_map["sl_no"] = col_i
                         elif "description" in c:
                             col_map["description"] = col_i
@@ -133,38 +180,82 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                 if not row or len(row) <= col_map.get("description", 1):
                     continue
                 sl_raw = _clean_cell(row[col_map.get("sl_no", 0)])
-                if not sl_raw.isdigit():
+                sl_lines = [s.strip() for s in sl_raw.splitlines() if s.strip().isdigit()]
+                if not sl_lines:
                     continue
 
                 raw_desc = _clean_cell(row[col_map["description"]])
                 if not raw_desc:
                     continue
 
-                item_code, desc_part, full_desc = _split_signode_description(raw_desc)
-                hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
-                uom = _clean_cell(row[col_map["uom"]]).upper() if "uom" in col_map else ""
-                qty = _parse_float(_clean_cell(row[col_map["qty"]])) if "qty" in col_map else 0.0
-                basic_rate = _parse_float(_clean_cell(row[col_map["rate"]])) if "rate" in col_map else 0.0
-                taxable_value = (
-                    _parse_float(_clean_cell(row[col_map["taxable"]])) if "taxable" in col_map else qty * basic_rate
-                )
-                effective_rate = round(taxable_value / qty, 4) if qty else basic_rate
+                if len(sl_lines) == 1:
+                    item_code, desc_part, full_desc = _split_signode_description(raw_desc)
+                    hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
+                    uom = _clean_cell(row[col_map["uom"]]).upper() if "uom" in col_map else ""
+                    qty = _parse_float(_clean_cell(row[col_map["qty"]])) if "qty" in col_map else 0.0
+                    basic_rate = _parse_float(_clean_cell(row[col_map["rate"]])) if "rate" in col_map else 0.0
+                    taxable_value = (
+                        _parse_float(_clean_cell(row[col_map["taxable"]]))
+                        if "taxable" in col_map
+                        else qty * basic_rate
+                    )
+                    effective_rate = round(taxable_value / qty, 4) if qty else basic_rate
 
-                items.append(
-                    {
-                        "row_no": int(sl_raw),
-                        "raw_code": item_code,
-                        "alternate_codes": [item_code] if item_code else [],
-                        "description": desc_part,
-                        "full_text": full_desc,
-                        "hsn_code": hsn,
-                        "uom": uom,
-                        "qty": qty,
-                        "basic_rate": basic_rate,
-                        "rate": effective_rate,
-                        "taxable_value": taxable_value,
-                    }
-                )
+                    items.append(
+                        {
+                            "row_no": int(sl_lines[0]),
+                            "raw_code": item_code,
+                            "alternate_codes": [item_code] if item_code else [],
+                            "description": desc_part,
+                            "full_text": full_desc,
+                            "hsn_code": hsn,
+                            "uom": uom,
+                            "qty": qty,
+                            "basic_rate": basic_rate,
+                            "rate": effective_rate,
+                            "taxable_value": taxable_value,
+                        }
+                    )
+                else:
+                    # Signode often packs all line items into a single bordered table row
+                    # with newline-separated values per column.
+                    desc_entries = _split_signode_multiline_descriptions(raw_desc, len(sl_lines))
+                    hsn_lines = [x.strip() for x in _clean_cell(row[col_map.get("hsn", -1)]).splitlines() if x.strip()] if "hsn" in col_map else []
+                    uom_lines = [x.strip().upper() for x in _clean_cell(row[col_map.get("uom", -1)]).splitlines() if x.strip()] if "uom" in col_map else []
+                    qty_lines = [x.strip() for x in _clean_cell(row[col_map.get("qty", -1)]).splitlines() if x.strip()] if "qty" in col_map else []
+                    rate_lines = [x.strip() for x in _clean_cell(row[col_map.get("rate", -1)]).splitlines() if x.strip()] if "rate" in col_map else []
+                    taxable_lines = [x.strip() for x in _clean_cell(row[col_map.get("taxable", -1)]).splitlines() if x.strip()] if "taxable" in col_map else []
+
+                    for idx, sl_no in enumerate(sl_lines):
+                        item_code, desc_part, full_desc = (
+                            desc_entries[idx] if idx < len(desc_entries) else ("", "", "")
+                        )
+                        hsn = hsn_lines[idx] if idx < len(hsn_lines) else ""
+                        uom = uom_lines[idx] if idx < len(uom_lines) else ""
+                        qty = _parse_float(qty_lines[idx]) if idx < len(qty_lines) else 0.0
+                        basic_rate = _parse_float(rate_lines[idx]) if idx < len(rate_lines) else 0.0
+                        taxable_value = (
+                            _parse_float(taxable_lines[idx])
+                            if idx < len(taxable_lines)
+                            else qty * basic_rate
+                        )
+                        effective_rate = round(taxable_value / qty, 4) if qty else basic_rate
+
+                        items.append(
+                            {
+                                "row_no": int(sl_no),
+                                "raw_code": item_code,
+                                "alternate_codes": [item_code] if item_code else [],
+                                "description": desc_part,
+                                "full_text": full_desc,
+                                "hsn_code": hsn,
+                                "uom": uom,
+                                "qty": qty,
+                                "basic_rate": basic_rate,
+                                "rate": effective_rate,
+                                "taxable_value": taxable_value,
+                            }
+                        )
 
     if not items:
         raise PDFParseError("No line items could be extracted from the Signode invoice PDF.")
