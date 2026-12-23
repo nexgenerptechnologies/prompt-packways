@@ -284,9 +284,10 @@ def parse_and_validate_pdf(
         item_doc, matched_by = match_item_in_master(row, supplier=resolved_supplier)
         if not item_doc:
             suggested_code = (row.get("raw_code") or "").strip() or (row.get("description") or "")[:140]
+            all_codes = " ".join(c.strip() for c in (row.get("alternate_codes") or []) if c.strip()) or suggested_code
             desc_text = (row.get("description") or "").strip()
             suggested_name = (
-                f"{suggested_code} - {desc_text}" if suggested_code and desc_text else (desc_text or suggested_code)
+                f"{all_codes} {desc_text}" if all_codes and desc_text else (desc_text or all_codes)
             )[:140]
 
             mismatches.append(
