@@ -37,6 +37,7 @@ function open_pdf_upload_dialog(frm) {
 				args: {
 					file_url: values.pdf_file,
 					supplier: frm.doc.supplier || null,
+					company: frm.doc.company || null,
 				},
 				freeze: true,
 				freeze_message: __("Parsing PDF and verifying items against Item Master..."),
@@ -73,15 +74,37 @@ function open_pdf_upload_dialog(frm) {
 	dialog.show();
 }
 
-async function append_items_to_invoice(frm, items) {
+function append_items_to_invoice(frm, items) {
+	const defaultWarehouse = frm.doc.set_warehouse || null;
 	for (const item of items || []) {
-		const row = frm.add_child("items");
-		await frappe.model.set_value(row.doctype, row.name, "item_code", item.item_code);
-		await frappe.model.set_value(row.doctype, row.name, "uom", item.uom);
-		await frappe.model.set_value(row.doctype, row.name, "qty", item.qty);
-		await frappe.model.set_value(row.doctype, row.name, "rate", item.rate);
+		const qty = flt(item.qty);
+		const rate = flt(item.rate);
+		const rowData = {
+			item_code: item.item_code,
+			item_name: item.item_name,
+			description: item.description || item.item_name,
+			uom: item.uom,
+			stock_uom: item.stock_uom || item.uom,
+			conversion_factor: flt(item.conversion_factor || 1),
+			qty: qty,
+			rate: rate,
+			amount: flt(qty * rate),
+		};
+		if (defaultWarehouse || item.warehouse) {
+			rowData.warehouse = defaultWarehouse || item.warehouse;
+		}
+		if (item.expense_account) {
+			rowData.expense_account = item.expense_account;
+		}
+		if (item.gst_hsn_code) {
+			rowData.gst_hsn_code = item.gst_hsn_code;
+		}
+		frm.add_child("items", rowData);
 	}
 	frm.refresh_field("items");
+	if (frm.cscript && frm.cscript.calculate_taxes_and_totals) {
+		frm.cscript.calculate_taxes_and_totals();
+	}
 }
 
 async function populate_purchase_invoice_from_pdf(frm, data) {
@@ -99,7 +122,7 @@ async function populate_purchase_invoice_from_pdf(frm, data) {
 	await frm.set_value("update_stock", 1);
 
 	frm.clear_table("items");
-	await append_items_to_invoice(frm, data.items || []);
+	append_items_to_invoice(frm, data.items || []);
 }
 
 function open_mismatch_dialog(frm, data) {
@@ -260,12 +283,13 @@ function open_mismatch_dialog(frm, data) {
 				args: {
 					items: selected,
 					supplier: frm.doc.supplier || data.supplier || null,
+					company: frm.doc.company || null,
 				},
 				freeze: true,
 				freeze_message: __("Creating {0} Item(s) in Item Master...", [selected.length]),
-				callback: async (r) => {
+				callback: (r) => {
 					if (!r.message) return;
-					await append_items_to_invoice(frm, r.message);
+					append_items_to_invoice(frm, r.message);
 					mismatchDialog.hide();
 					frappe.show_alert({
 						message: __("Created {0} new Item(s) and added them to Purchase Invoice.", [

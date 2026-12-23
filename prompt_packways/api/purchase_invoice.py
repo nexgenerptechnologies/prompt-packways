@@ -192,8 +192,59 @@ def resolve_item_uom(item_code: str, stock_uom: str, pdf_uom: str) -> str | None
     return None
 
 
+def _get_item_invoice_defaults(item_code: str, company: str | None = None) -> dict[str, Any]:
+    """Fetch default warehouse, expense_account, and gst_hsn_code for fast client population."""
+    defaults: dict[str, Any] = {}
+    item_meta = frappe.get_meta("Item")
+    fields = ["description", "stock_uom"]
+    if item_meta.has_field("gst_hsn_code"):
+        fields.append("gst_hsn_code")
+
+    item_info = frappe.db.get_value("Item", item_code, fields, as_dict=True) or {}
+    defaults["description"] = item_info.get("description") or ""
+    defaults["stock_uom"] = item_info.get("stock_uom") or "Nos"
+    if item_info.get("gst_hsn_code"):
+        defaults["gst_hsn_code"] = item_info["gst_hsn_code"]
+
+    if company:
+        item_def = frappe.db.get_value(
+            "Item Default",
+            {"parent": item_code, "parenttype": "Item", "company": company},
+            ["default_warehouse", "expense_account"],
+            as_dict=True,
+        )
+        if item_def:
+            if item_def.get("default_warehouse"):
+                defaults["warehouse"] = item_def["default_warehouse"]
+            if item_def.get("expense_account"):
+                defaults["expense_account"] = item_def["expense_account"]
+
+        if not defaults.get("expense_account"):
+            defaults["expense_account"] = frappe.db.get_value(
+                "Company", company, "default_expense_account"
+            )
+
+    if not defaults.get("warehouse"):
+        defaults["warehouse"] = frappe.db.get_single_value("Stock Settings", "default_warehouse")
+
+    return defaults
+
+
+def _get_conversion_factor(item_code: str, uom: str, stock_uom: str) -> float:
+    if not uom or uom == stock_uom:
+        return 1.0
+    cf = frappe.db.get_value(
+        "UOM Conversion Detail",
+        {"parent": item_code, "parenttype": "Item", "uom": uom},
+        "conversion_factor",
+    )
+    return float(cf or 1.0)
+
+
 @frappe.whitelist()
-def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[str, Any]:
+def parse_and_validate_pdf(
+    file_url: str, supplier: str | None = None, company: str | None = None
+) -> dict[str, Any]:
     """
     Parse an uploaded Purchase Invoice PDF, match items and UOMs against
     the ERPNext Item Master, and return both matched items and any mismatches
@@ -271,15 +322,25 @@ def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[s
             )
             continue
 
+        item_defaults = _get_item_invoice_defaults(item_doc["item_code"], company=company)
+        stock_uom = item_defaults.get("stock_uom") or item_doc["stock_uom"]
+        conversion_factor = _get_conversion_factor(item_doc["item_code"], resolved_uom, stock_uom)
+
         matched_items.append(
             {
                 "row_no": row["row_no"],
                 "item_code": item_doc["item_code"],
                 "item_name": item_doc["item_name"],
+                "description": item_defaults.get("description") or item_doc["item_name"],
                 "uom": resolved_uom,
+                "stock_uom": stock_uom,
+                "conversion_factor": conversion_factor,
                 "qty": row["qty"],
                 "rate": row["rate"],
                 "hsn_code": row["hsn_code"],
+                "gst_hsn_code": item_defaults.get("gst_hsn_code") or row["hsn_code"],
+                "warehouse": item_defaults.get("warehouse"),
+                "expense_account": item_defaults.get("expense_account"),
                 "matched_by": matched_by,
             }
         )
@@ -298,7 +359,9 @@ def parse_and_validate_pdf(file_url: str, supplier: str | None = None) -> dict[s
 
 
 @frappe.whitelist()
-def create_items_from_pdf(items: str | list[dict[str, Any]], supplier: str | None = None) -> list[dict[str, Any]]:
+def create_items_from_pdf(
+    items: str | list[dict[str, Any]], supplier: str | None = None, company: str | None = None
+) -> list[dict[str, Any]]:
     """
     Create missing Item Master records from the Purchase Invoice mismatch popup
     and return them in the format ready to append to Purchase Invoice Items.
@@ -351,14 +414,21 @@ def create_items_from_pdf(items: str | list[dict[str, Any]], supplier: str | Non
             new_item = frappe.get_doc(doc_dict)
             new_item.insert()
 
+        item_defaults = _get_item_invoice_defaults(item_code, company=company)
         created_rows.append(
             {
                 "item_code": item_code,
                 "item_name": item_name,
+                "description": description,
                 "uom": stock_uom,
+                "stock_uom": stock_uom,
+                "conversion_factor": 1.0,
                 "qty": float(entry.get("qty") or 0),
                 "rate": float(entry.get("rate") or 0),
                 "hsn_code": hsn_code,
+                "gst_hsn_code": item_defaults.get("gst_hsn_code") or hsn_code,
+                "warehouse": item_defaults.get("warehouse"),
+                "expense_account": item_defaults.get("expense_account"),
             }
         )
 
