@@ -58,13 +58,13 @@ def execute(filters=None):
     if frappe.db.exists("DocType", "Serial and Batch Entry"):
         entries = frappe.db.sql(
             """
-            SELECT e.serial_no, b.type_of_transaction, b.posting_date,
+            SELECT e.serial_no, b.type_of_transaction, DATE(b.posting_datetime) AS posting_date,
                    b.voucher_type, b.voucher_no
             FROM `tabSerial and Batch Entry` e
             INNER JOIN `tabSerial and Batch Bundle` b ON b.name = e.parent
             WHERE b.docstatus = 1
               AND e.serial_no IN %(serials)s
-            ORDER BY b.posting_date ASC, b.creation ASC
+            ORDER BY b.posting_datetime ASC, b.creation ASC
             """,
             {"serials": serial_names},
             as_dict=True,
