@@ -191,6 +191,11 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                 if len(sl_lines) == 1:
                     item_code, desc_part, full_desc = _split_signode_description(raw_desc)
                     hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
+                    supplier_so_no = (
+                        re.sub(r"\s+", "", _clean_cell(row[col_map["sales_order_no"]]))
+                        if "sales_order_no" in col_map
+                        else ""
+                    )
                     uom = _clean_cell(row[col_map["uom"]]).upper() if "uom" in col_map else ""
                     qty = _parse_float(_clean_cell(row[col_map["qty"]])) if "qty" in col_map else 0.0
                     basic_rate = _parse_float(_clean_cell(row[col_map["rate"]])) if "rate" in col_map else 0.0
@@ -209,6 +214,8 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                             "description": desc_part,
                             "full_text": full_desc,
                             "hsn_code": hsn,
+                            "supplier_so_no": supplier_so_no,
+                            "serial_no": "",
                             "uom": uom,
                             "qty": qty,
                             "basic_rate": basic_rate,
@@ -270,6 +277,74 @@ def parse_signode_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
     }
 
 
+def _extract_godrej_annexure_serials(pdf: pdfplumber.PDF) -> tuple[dict[tuple[str, str], list[str]], dict[str, list[str]], dict[str, list[str]]]:
+    """
+    Extract serial numbers from Godrej 'Annexure to TAX INVOICE' pages.
+    Returns mappings keyed by (sales_order_no, item_code), sales_order_no, and item_code.
+    """
+    by_so_code: dict[tuple[str, str], list[str]] = {}
+    by_so: dict[str, list[str]] = {}
+    by_code: dict[str, list[str]] = {}
+
+    for page in pdf.pages:
+        page_text = page.extract_text() or ""
+        if "ANNEXURE TO TAX INVOICE" not in page_text.upper():
+            continue
+
+        found_in_table = False
+        for table in page.extract_tables() or []:
+            header_idx = None
+            col_map: dict[str, int] = {}
+            for idx, row in enumerate(table):
+                cells = [_clean_cell(c).lower().replace("\n", " ") for c in row]
+                if any("serial" in c for c in cells) and (any("sales order" in c for c in cells) or any("item code" in c for c in cells)):
+                    header_idx = idx
+                    for col_i, c in enumerate(cells):
+                        if "sales order" in c:
+                            col_map["so"] = col_i
+                        elif "item code" in c or "item description" in c:
+                            col_map["item"] = col_i
+                        elif "serial" in c:
+                            col_map["serial"] = col_i
+                    break
+
+            if header_idx is None or "serial" not in col_map:
+                continue
+
+            for row in table[header_idx + 1 :]:
+                if not row:
+                    continue
+                serial_raw = _clean_cell(row[col_map["serial"]])
+                if not serial_raw or serial_raw.lower().startswith("total"):
+                    continue
+                so_no = _clean_cell(row[col_map["so"]]).replace("\n", "").strip() if "so" in col_map else ""
+                item_cell = _clean_cell(row[col_map["item"]]) if "item" in col_map else ""
+                first_line = item_cell.splitlines()[0].strip() if item_cell else ""
+                primary_code = first_line.split("/")[0].strip() if first_line else ""
+
+                serials = [s.strip() for s in re.split(r"[\s,;]+", serial_raw) if s.strip()]
+                if not serials:
+                    continue
+                found_in_table = True
+                if so_no and primary_code:
+                    by_so_code.setdefault((so_no, primary_code), []).extend(serials)
+                if so_no:
+                    by_so.setdefault(so_no, []).extend(serials)
+                if primary_code:
+                    by_code.setdefault(primary_code, []).extend(serials)
+
+        if not found_in_table:
+            for line in page_text.splitlines():
+                m = re.match(r"^\s*\d{1,4}\s*([A-Z]{2,5}\d+/\d+/\d+)\s+([A-Z0-9/]+)\s+([A-Z0-9\-]{6,})\s*$", line.strip())
+                if m:
+                    so_no, code_str, serial = m.group(1), m.group(2).split("/")[0].strip(), m.group(3)
+                    by_so_code.setdefault((so_no, code_str), []).append(serial)
+                    by_so.setdefault(so_no, []).append(serial)
+                    by_code.setdefault(code_str, []).append(serial)
+
+    return by_so_code, by_so, by_code
+
+
 def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
     """Parse Godrej & Boyce Mfg Co. Ltd. Tax Invoice PDF (single or multi-page)."""
     full_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
@@ -295,6 +370,8 @@ def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                             col_map["sr_no"] = col_i
                         elif "item code" in c or "item description" in c:
                             col_map["item"] = col_i
+                        elif "sales order" in c:
+                            col_map["sales_order_no"] = col_i
                         elif "hsn" in c:
                             col_map["hsn"] = col_i
                         elif "quantity" in c:
@@ -328,6 +405,11 @@ def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                     full_item_text = f"{code_line} {desc_line}".strip()
 
                     hsn = _clean_cell(row[col_map["hsn"]]) if "hsn" in col_map else ""
+                    supplier_so_no = (
+                        re.sub(r"\s+", "", _clean_cell(row[col_map["sales_order_no"]]))
+                        if "sales_order_no" in col_map
+                        else ""
+                    )
 
                     qty_uom_cell = _clean_cell(row[col_map["qty_uom"]]) if "qty_uom" in col_map else ""
                     qty_lines = [line.strip() for line in qty_uom_cell.splitlines() if line.strip()]
@@ -352,6 +434,8 @@ def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
                             "description": desc_line,
                             "full_text": full_item_text,
                             "hsn_code": hsn,
+                            "supplier_so_no": supplier_so_no,
+                            "serial_no": "",
                             "uom": uom,
                             "qty": qty,
                             "basic_rate": basic_rate,
@@ -382,6 +466,24 @@ def parse_godrej_pdf(pdf: pdfplumber.PDF) -> dict[str, Any]:
 
     if not items:
         raise PDFParseError("No line items could be extracted from the Godrej invoice PDF.")
+
+    by_so_code, by_so, by_code = _extract_godrej_annexure_serials(pdf)
+    for item in items:
+        so_no = item.get("supplier_so_no", "")
+        code = item.get("raw_code", "")
+        serials = (
+            by_so_code.get((so_no, code))
+            or by_so.get(so_no)
+            or by_code.get(code)
+            or []
+        )
+        if serials:
+            # Deduplicate while preserving order
+            seen: list[str] = []
+            for s in serials:
+                if s not in seen:
+                    seen.append(s)
+            item["serial_no"] = "\n".join(seen)
 
     return {
         "supplier_key": "godrej",

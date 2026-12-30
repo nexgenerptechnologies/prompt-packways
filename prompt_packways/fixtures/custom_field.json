@@ -1,0 +1,24 @@
+[
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Invoice Item",
+  "fieldname": "custom_supplier_so_no",
+  "fieldtype": "Data",
+  "insert_after": "item_name",
+  "label": "Supplier Sales Order No",
+  "module": "Prompt Packways",
+  "name": "Purchase Invoice Item-custom_supplier_so_no",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Invoice Item",
+  "fieldname": "custom_supplier_serial_no",
+  "fieldtype": "Data",
+  "insert_after": "custom_supplier_so_no",
+  "label": "Supplier Serial No",
+  "module": "Prompt Packways",
+  "name": "Purchase Invoice Item-custom_supplier_serial_no",
+  "read_only": 0
+ }
+]

@@ -99,6 +99,16 @@ function append_items_to_invoice(frm, items) {
 		if (item.gst_hsn_code) {
 			rowData.gst_hsn_code = item.gst_hsn_code;
 		}
+		if (item.supplier_so_no) {
+			rowData.custom_supplier_so_no = item.supplier_so_no;
+		}
+		if (item.serial_no) {
+			rowData.custom_supplier_serial_no = item.serial_no;
+			if (item.has_serial_no) {
+				rowData.serial_no = item.serial_no;
+				rowData.use_serial_batch_fields = 1;
+			}
+		}
 		frm.add_child("items", rowData);
 	}
 	frm.refresh_field("items");
@@ -141,6 +151,8 @@ function open_mismatch_dialog(frm, data) {
 		qty: m.qty || 0,
 		rate: m.rate || 0,
 		pdf_code: m.pdf_code || "",
+		supplier_so_no: m.supplier_so_no || "",
+		serial_no: m.serial_no || "",
 		reason: m.reason || "",
 	}));
 
@@ -248,6 +260,16 @@ function open_mismatch_dialog(frm, data) {
 					{
 						fieldname: "pdf_code",
 						fieldtype: "Data",
+						hidden: 1,
+					},
+					{
+						fieldname: "supplier_so_no",
+						fieldtype: "Data",
+						hidden: 1,
+					},
+					{
+						fieldname: "serial_no",
+						fieldtype: "Small Text",
 						hidden: 1,
 					},
 				],

@@ -10,3 +10,19 @@ required_apps = ["erpnext"]
 doctype_js = {
     "Purchase Invoice": "public/js/purchase_invoice.js",
 }
+
+fixtures = [
+    {
+        "dt": "Custom Field",
+        "filters": [
+            [
+                "name",
+                "in",
+                [
+                    "Purchase Invoice Item-custom_supplier_so_no",
+                    "Purchase Invoice Item-custom_supplier_serial_no",
+                ],
+            ]
+        ],
+    }
+]

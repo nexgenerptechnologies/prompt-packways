@@ -87,7 +87,7 @@ def match_item_in_master(parsed_item: dict[str, Any], supplier: str | None = Non
         if c and c not in code_candidates:
             code_candidates.append(c)
 
-    fields = ["name", "item_code", "item_name", "description", "stock_uom"]
+    fields = ["name", "item_code", "item_name", "description", "stock_uom", "has_serial_no"]
 
     # 1. Exact item_code match
     for candidate in [*code_candidates, full_text]:
@@ -303,6 +303,8 @@ def parse_and_validate_pdf(
                     "hsn_code": row.get("hsn_code", ""),
                     "qty": row.get("qty", 0),
                     "rate": row.get("rate", 0),
+                    "supplier_so_no": row.get("supplier_so_no", ""),
+                    "serial_no": row.get("serial_no", ""),
                     "reason": _("Not found in Item Master"),
                 }
             )
@@ -350,6 +352,9 @@ def parse_and_validate_pdf(
                 "gst_hsn_code": item_defaults.get("gst_hsn_code") or row["hsn_code"],
                 "warehouse": item_defaults.get("warehouse"),
                 "expense_account": item_defaults.get("expense_account"),
+                "supplier_so_no": row.get("supplier_so_no", ""),
+                "serial_no": row.get("serial_no", ""),
+                "has_serial_no": int(item_doc.get("has_serial_no") or 0),
                 "matched_by": matched_by,
             }
         )
@@ -466,6 +471,9 @@ def create_items_from_pdf(
                 "gst_hsn_code": item_defaults.get("gst_hsn_code") or hsn_code,
                 "warehouse": item_defaults.get("warehouse"),
                 "expense_account": item_defaults.get("expense_account"),
+                "supplier_so_no": (entry.get("supplier_so_no") or "").strip(),
+                "serial_no": (entry.get("serial_no") or "").strip(),
+                "has_serial_no": int(frappe.db.get_value("Item", resolved_item_code, "has_serial_no") or 0),
             }
         )
 
