@@ -10,11 +10,11 @@ def execute(filters=None):
         {"label": "Item Name", "fieldname": "item_name", "fieldtype": "Data", "width": 180},
         {"label": "Status", "fieldname": "status", "fieldtype": "Data", "width": 95},
         {"label": "Warehouse", "fieldname": "warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 130},
-        {"label": "Purchase Date", "fieldname": "purchase_date", "fieldtype": "Date", "width": 105},
-        {"label": "Purchase Doc", "fieldname": "purchase_doc", "fieldtype": "Data", "width": 150},
+        {"label": "Purchase Invoice Date", "fieldname": "purchase_date", "fieldtype": "Date", "width": 135},
+        {"label": "Purchase Invoice", "fieldname": "purchase_doc", "fieldtype": "Data", "width": 155},
         {"label": "Supplier", "fieldname": "supplier", "fieldtype": "Link", "options": "Supplier", "width": 160},
-        {"label": "Delivery Date", "fieldname": "delivery_date", "fieldtype": "Date", "width": 105},
-        {"label": "Delivery Doc", "fieldname": "delivery_doc", "fieldtype": "Data", "width": 150},
+        {"label": "Sales Invoice Date", "fieldname": "delivery_date", "fieldtype": "Date", "width": 130},
+        {"label": "Sales Invoice", "fieldname": "delivery_doc", "fieldtype": "Data", "width": 150},
         {"label": "Customer", "fieldname": "customer", "fieldtype": "Link", "options": "Customer", "width": 170},
         {"label": "Warranty (Days)", "fieldname": "warranty_period", "fieldtype": "Int", "width": 110},
         {"label": "Warranty Expiry", "fieldname": "warranty_expiry_date", "fieldtype": "Date", "width": 115},
@@ -76,7 +76,7 @@ def execute(filters=None):
                 outward_map[ent.serial_no] = ent
 
     today = getdate(nowdate())
-    supplier_cache = {}
+    purchase_cache = {}
     customer_cache = {}
     result = []
 
@@ -85,18 +85,28 @@ def execute(filters=None):
         out = outward_map.get(r.serial_no)
 
         purchase_date = inw.posting_date if inw else r.posting_date
-        purchase_doc = f"{inw.voucher_type}: {inw.voucher_no}" if inw else (
-            f"{r.reference_doctype}: {r.reference_name}" if r.reference_name else ""
-        )
+        purchase_doc = inw.voucher_no if inw else (r.reference_name or "")
         supplier = ""
         if inw and inw.voucher_type in ("Purchase Invoice", "Purchase Receipt"):
             key = (inw.voucher_type, inw.voucher_no)
-            if key not in supplier_cache:
-                supplier_cache[key] = frappe.db.get_value(inw.voucher_type, inw.voucher_no, "supplier") or ""
-            supplier = supplier_cache[key]
+            if key not in purchase_cache:
+                if inw.voucher_type == "Purchase Invoice":
+                    purchase_cache[key] = frappe.db.get_value(
+                        "Purchase Invoice", inw.voucher_no, ["supplier", "bill_no", "bill_date"], as_dict=True
+                    ) or {}
+                else:
+                    purchase_cache[key] = frappe.db.get_value(
+                        "Purchase Receipt", inw.voucher_no, ["supplier"], as_dict=True
+                    ) or {}
+            p_info = purchase_cache[key]
+            supplier = p_info.get("supplier") or ""
+            if p_info.get("bill_no"):
+                purchase_doc = p_info["bill_no"]
+            if p_info.get("bill_date"):
+                purchase_date = p_info["bill_date"]
 
         delivery_date = out.posting_date if out else None
-        delivery_doc = f"{out.voucher_type}: {out.voucher_no}" if out else ""
+        delivery_doc = out.voucher_no if out else ""
         customer = r.customer or ""
         if not customer and out and out.voucher_type in ("Delivery Note", "Sales Invoice"):
             key = (out.voucher_type, out.voucher_no)
