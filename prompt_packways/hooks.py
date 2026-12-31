@@ -14,6 +14,9 @@ doctype_js = {
 }
 
 doc_events = {
+    "Item": {
+        "on_update": "prompt_packways.api.serial_tracker.on_update_item",
+    },
     "Purchase Invoice": {
         "on_submit": "prompt_packways.api.serial_tracker.on_submit_purchase_invoice",
         "on_cancel": "prompt_packways.api.serial_tracker.on_cancel_purchase_invoice",
