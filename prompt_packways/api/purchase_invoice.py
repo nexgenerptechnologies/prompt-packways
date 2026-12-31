@@ -249,9 +249,55 @@ def _get_conversion_factor(item_code: str, uom: str, stock_uom: str) -> float:
     return float(cf or 1.0)
 
 
+def _check_duplicate_supplier_invoice(
+    bill_no: str | None,
+    supplier: str | None,
+    current_doctype: str | None = None,
+    current_name: str | None = None,
+) -> None:
+    """Prevent uploading the same Supplier Invoice No in both Purchase Invoice and Purchase Receipt."""
+    if not bill_no:
+        return
+
+    pi_filters: dict[str, Any] = {"bill_no": bill_no, "docstatus": ["!=", 2]}
+    if supplier:
+        pi_filters["supplier"] = supplier
+    if current_doctype == "Purchase Invoice" and current_name:
+        pi_filters["name"] = ["!=", current_name]
+    existing_pi = frappe.db.get_value("Purchase Invoice", pi_filters, "name")
+    if existing_pi:
+        frappe.throw(
+            _("Supplier Invoice <b>{0}</b> is already uploaded in Purchase Invoice <b>{1}</b>.").format(
+                bill_no, existing_pi
+            ),
+            title=_("Duplicate Supplier Invoice"),
+        )
+
+    pr_or_filters: list[list[Any]] = [["supplier_delivery_note", "=", bill_no]]
+    if frappe.get_meta("Purchase Receipt").has_field("custom_supplier_invoice_no"):
+        pr_or_filters.append(["custom_supplier_invoice_no", "=", bill_no])
+    pr_filters: dict[str, Any] = {"docstatus": ["!=", 2]}
+    if supplier:
+        pr_filters["supplier"] = supplier
+    if current_doctype == "Purchase Receipt" and current_name:
+        pr_filters["name"] = ["!=", current_name]
+    existing_prs = frappe.get_all("Purchase Receipt", filters=pr_filters, or_filters=pr_or_filters, pluck="name", limit=1)
+    if existing_prs:
+        frappe.throw(
+            _("Supplier Invoice <b>{0}</b> is already uploaded in Purchase Receipt <b>{1}</b>.").format(
+                bill_no, existing_prs[0]
+            ),
+            title=_("Duplicate Supplier Invoice"),
+        )
+
+
 @frappe.whitelist()
 def parse_and_validate_pdf(
-    file_url: str, supplier: str | None = None, company: str | None = None
+    file_url: str,
+    supplier: str | None = None,
+    company: str | None = None,
+    doctype: str | None = None,
+    docname: str | None = None,
 ) -> dict[str, Any]:
     """
     Parse an uploaded Purchase Invoice PDF, match items and UOMs against
@@ -275,6 +321,13 @@ def parse_and_validate_pdf(
         parsed.get("supplier_gstin", ""),
         parsed.get("supplier_name", ""),
         fallback_supplier=supplier,
+    )
+
+    _check_duplicate_supplier_invoice(
+        parsed.get("bill_no"),
+        resolved_supplier,
+        current_doctype=doctype,
+        current_name=docname,
     )
 
     matched_items: list[dict[str, Any]] = []

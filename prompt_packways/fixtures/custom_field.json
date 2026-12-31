@@ -23,6 +23,50 @@
  },
  {
   "doctype": "Custom Field",
+  "dt": "Purchase Receipt",
+  "fieldname": "custom_supplier_invoice_no",
+  "fieldtype": "Data",
+  "insert_after": "supplier_delivery_note",
+  "label": "Supplier Invoice No",
+  "module": "Prompt Packways",
+  "name": "Purchase Receipt-custom_supplier_invoice_no",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Receipt",
+  "fieldname": "custom_supplier_invoice_date",
+  "fieldtype": "Date",
+  "insert_after": "custom_supplier_invoice_no",
+  "label": "Supplier Invoice Date",
+  "module": "Prompt Packways",
+  "name": "Purchase Receipt-custom_supplier_invoice_date",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Receipt Item",
+  "fieldname": "custom_supplier_so_no",
+  "fieldtype": "Data",
+  "insert_after": "item_name",
+  "label": "Supplier Sales Order No",
+  "module": "Prompt Packways",
+  "name": "Purchase Receipt Item-custom_supplier_so_no",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Receipt Item",
+  "fieldname": "custom_supplier_serial_no",
+  "fieldtype": "Data",
+  "insert_after": "custom_supplier_so_no",
+  "label": "Supplier Serial No",
+  "module": "Prompt Packways",
+  "name": "Purchase Receipt Item-custom_supplier_serial_no",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
   "dt": "Delivery Note Item",
   "fieldname": "custom_supplier_serial_no",
   "fieldtype": "Link",

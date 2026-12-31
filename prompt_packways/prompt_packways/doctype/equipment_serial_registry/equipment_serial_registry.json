@@ -12,6 +12,8 @@
   "warehouse",
   "col_break_1",
   "supplier",
+  "purchase_receipt",
+  "purchase_receipt_date",
   "purchase_invoice",
   "supplier_invoice_no",
   "supplier_invoice_date",
@@ -74,6 +76,17 @@
    "fieldtype": "Link",
    "label": "Supplier",
    "options": "Supplier"
+  },
+  {
+   "fieldname": "purchase_receipt",
+   "fieldtype": "Link",
+   "label": "Purchase Receipt",
+   "options": "Purchase Receipt"
+  },
+  {
+   "fieldname": "purchase_receipt_date",
+   "fieldtype": "Date",
+   "label": "Purchase Receipt Date"
   },
   {
    "fieldname": "purchase_invoice",

@@ -24,6 +24,8 @@ def execute(filters=None):
         {"label": "Item Name", "fieldname": "item_name", "fieldtype": "Data", "width": 180},
         {"label": "Status", "fieldname": "status", "fieldtype": "Data", "width": 95},
         {"label": "Warehouse", "fieldname": "warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 130},
+        {"label": "Purchase Receipt Date", "fieldname": "purchase_receipt_date", "fieldtype": "Date", "width": 135},
+        {"label": "Purchase Receipt", "fieldname": "purchase_receipt", "fieldtype": "Link", "options": "Purchase Receipt", "width": 150},
         {"label": "Purchase Invoice Date", "fieldname": "purchase_date", "fieldtype": "Date", "width": 135},
         {"label": "Purchase Invoice", "fieldname": "purchase_doc", "fieldtype": "Data", "width": 155},
         {"label": "Supplier", "fieldname": "supplier", "fieldtype": "Link", "options": "Supplier", "width": 160},
@@ -168,6 +170,7 @@ def execute(filters=None):
         reg_rows = frappe.db.sql(
             f"""
             SELECT reg.serial_no, reg.item_code, reg.item_name, reg.status, reg.warehouse,
+                   reg.purchase_receipt, reg.purchase_receipt_date,
                    reg.supplier_invoice_date, reg.supplier_invoice_no, reg.purchase_invoice,
                    reg.supplier, reg.dispatch_date, reg.delivery_doc, reg.customer,
                    reg.warranty_period, reg.warranty_expiry_date
@@ -194,6 +197,8 @@ def execute(filters=None):
                     "item_name": reg.item_name,
                     "status": reg.status,
                     "warehouse": reg.warehouse,
+                    "purchase_receipt": reg.purchase_receipt,
+                    "purchase_receipt_date": reg.purchase_receipt_date,
                     "purchase_date": reg.supplier_invoice_date,
                     "purchase_doc": reg.supplier_invoice_no or reg.purchase_invoice,
                     "supplier": reg.supplier,

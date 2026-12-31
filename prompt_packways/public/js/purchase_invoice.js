@@ -8,6 +8,16 @@ frappe.ui.form.on("Purchase Invoice", {
 	},
 });
 
+frappe.ui.form.on("Purchase Receipt", {
+	refresh(frm) {
+		if (frm.doc.docstatus === 0) {
+			frm.add_custom_button(__("Upload PDF Invoice"), () => {
+				open_pdf_upload_dialog(frm);
+			});
+		}
+	},
+});
+
 function open_pdf_upload_dialog(frm) {
 	const dialog = new frappe.ui.Dialog({
 		title: __("Upload Supplier Purchase Invoice (PDF)"),
@@ -38,6 +48,8 @@ function open_pdf_upload_dialog(frm) {
 					file_url: values.pdf_file,
 					supplier: frm.doc.supplier || null,
 					company: frm.doc.company || null,
+					doctype: frm.doc.doctype,
+					docname: frm.doc.name,
 				},
 				freeze: true,
 				freeze_message: __("Parsing PDF and verifying items against Item Master..."),
@@ -93,7 +105,7 @@ function append_items_to_invoice(frm, items) {
 		if (defaultWarehouse || item.warehouse) {
 			rowData.warehouse = defaultWarehouse || item.warehouse;
 		}
-		if (item.expense_account) {
+		if (item.expense_account && frm.doc.doctype === "Purchase Invoice") {
 			rowData.expense_account = item.expense_account;
 		}
 		if (item.gst_hsn_code) {
@@ -121,15 +133,26 @@ async function populate_purchase_invoice_from_pdf(frm, data) {
 	if (data.supplier && !frm.doc.supplier) {
 		await frm.set_value("supplier", data.supplier);
 	}
-	if (data.bill_no) {
-		await frm.set_value("bill_no", data.bill_no);
+	if (frm.doc.doctype === "Purchase Invoice") {
+		if (data.bill_no) {
+			await frm.set_value("bill_no", data.bill_no);
+		}
+		if (data.bill_date) {
+			await frm.set_value("bill_date", data.bill_date);
+		}
+		// Automatically tick Update Stock since Purchase Receipt is usually not created
+		await frm.set_value("update_stock", 1);
+	} else if (frm.doc.doctype === "Purchase Receipt") {
+		if (data.bill_no) {
+			await frm.set_value("supplier_delivery_note", data.bill_no);
+			if (frm.fields_dict.custom_supplier_invoice_no) {
+				await frm.set_value("custom_supplier_invoice_no", data.bill_no);
+			}
+		}
+		if (data.bill_date && frm.fields_dict.custom_supplier_invoice_date) {
+			await frm.set_value("custom_supplier_invoice_date", data.bill_date);
+		}
 	}
-	if (data.bill_date) {
-		await frm.set_value("bill_date", data.bill_date);
-	}
-
-	// Automatically tick Update Stock since Purchase Receipt is usually not created
-	await frm.set_value("update_stock", 1);
 
 	frm.clear_table("items");
 	append_items_to_invoice(frm, data.items || []);
