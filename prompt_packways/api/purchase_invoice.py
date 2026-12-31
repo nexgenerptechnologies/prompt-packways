@@ -428,6 +428,7 @@ def create_items_from_pdf(
             resolved_item_code = item_code
             resolved_item_name = frappe.db.get_value("Item", item_code, "item_name") or item_name
         else:
+            has_serial = 1 if (entry.get("serial_no") or "").strip() else 0
             doc_dict: dict[str, Any] = {
                 "doctype": "Item",
                 "item_code": item_code,
@@ -436,6 +437,7 @@ def create_items_from_pdf(
                 "item_group": item_group,
                 "stock_uom": stock_uom,
                 "is_stock_item": 1,
+                "has_serial_no": has_serial,
             }
 
             if has_hsn_field and hsn_code and frappe.db.exists("GST HSN Code", hsn_code):

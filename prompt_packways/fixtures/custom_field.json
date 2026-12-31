@@ -20,5 +20,29 @@
   "module": "Prompt Packways",
   "name": "Purchase Invoice Item-custom_supplier_serial_no",
   "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Delivery Note Item",
+  "fieldname": "custom_supplier_serial_no",
+  "fieldtype": "Link",
+  "insert_after": "item_name",
+  "label": "Supplier Serial No",
+  "module": "Prompt Packways",
+  "name": "Delivery Note Item-custom_supplier_serial_no",
+  "options": "Equipment Serial Registry",
+  "read_only": 0
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Item",
+  "fieldname": "custom_supplier_serial_no",
+  "fieldtype": "Link",
+  "insert_after": "item_name",
+  "label": "Supplier Serial No",
+  "module": "Prompt Packways",
+  "name": "Sales Invoice Item-custom_supplier_serial_no",
+  "options": "Equipment Serial Registry",
+  "read_only": 0
  }
 ]

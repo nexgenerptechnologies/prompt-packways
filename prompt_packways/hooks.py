@@ -9,6 +9,23 @@ required_apps = ["erpnext"]
 
 doctype_js = {
     "Purchase Invoice": "public/js/purchase_invoice.js",
+    "Delivery Note": "public/js/serial_selector.js",
+    "Sales Invoice": "public/js/serial_selector.js",
+}
+
+doc_events = {
+    "Purchase Invoice": {
+        "on_submit": "prompt_packways.api.serial_tracker.on_submit_purchase_invoice",
+        "on_cancel": "prompt_packways.api.serial_tracker.on_cancel_purchase_invoice",
+    },
+    "Delivery Note": {
+        "on_submit": "prompt_packways.api.serial_tracker.on_submit_dispatch",
+        "on_cancel": "prompt_packways.api.serial_tracker.on_cancel_dispatch",
+    },
+    "Sales Invoice": {
+        "on_submit": "prompt_packways.api.serial_tracker.on_submit_dispatch",
+        "on_cancel": "prompt_packways.api.serial_tracker.on_cancel_dispatch",
+    },
 }
 
 fixtures = [
@@ -21,6 +38,8 @@ fixtures = [
                 [
                     "Purchase Invoice Item-custom_supplier_so_no",
                     "Purchase Invoice Item-custom_supplier_serial_no",
+                    "Delivery Note Item-custom_supplier_serial_no",
+                    "Sales Invoice Item-custom_supplier_serial_no",
                 ],
             ]
         ],
